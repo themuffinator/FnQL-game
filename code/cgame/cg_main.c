@@ -14,6 +14,16 @@ int enemyModelModificationCount  = -1;
 int	enemyColorsModificationCount = -1;
 int teamModelModificationCount  = -1;
 int	teamColorsModificationCount = -1;
+static int	qlForceModelModificationCount = -1;
+
+// sum of the Quake Live force-model cvar modification counts
+static int CG_QLForceModelModificationCount( void ) {
+	return cg_forceEnemyModel.modificationCount + cg_forceEnemySkin.modificationCount
+		+ cg_forceTeamModel.modificationCount + cg_forceTeamSkin.modificationCount
+		+ cg_enemyHeadColor.modificationCount + cg_enemyUpperColor.modificationCount
+		+ cg_enemyLowerColor.modificationCount + cg_teamHeadColor.modificationCount
+		+ cg_teamUpperColor.modificationCount + cg_teamLowerColor.modificationCount;
+}
 
 void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum );
 void CG_Shutdown( void );
@@ -146,6 +156,7 @@ void CG_RegisterCvars( void ) {
 	enemyColorsModificationCount = cg_enemyColors.modificationCount;
 	teamModelModificationCount = cg_teamModel.modificationCount;
 	teamColorsModificationCount = cg_teamColors.modificationCount;
+	qlForceModelModificationCount = CG_QLForceModelModificationCount();
 
 
 	trap_Cvar_Register(NULL, "model", DEFAULT_MODEL, CVAR_USERINFO | CVAR_ARCHIVE );
@@ -200,13 +211,15 @@ void CG_UpdateCvars( void ) {
 		|| enemyModelModificationCount != cg_enemyModel.modificationCount
 		|| enemyColorsModificationCount != cg_enemyColors.modificationCount
 		|| teamModelModificationCount != cg_teamModel.modificationCount
-		|| teamColorsModificationCount != cg_teamColors.modificationCount ) {
+		|| teamColorsModificationCount != cg_teamColors.modificationCount
+		|| qlForceModelModificationCount != CG_QLForceModelModificationCount() ) {
 
 		forceModelModificationCount = cg_forceModel.modificationCount;
 		enemyModelModificationCount = cg_enemyModel.modificationCount;
 		enemyColorsModificationCount = cg_enemyColors.modificationCount;
 		teamModelModificationCount = cg_teamModel.modificationCount;
 		teamColorsModificationCount = cg_teamColors.modificationCount;
+		qlForceModelModificationCount = CG_QLForceModelModificationCount();
 
 		CG_ForceModelChange();
 	}

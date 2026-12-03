@@ -327,6 +327,9 @@ static qboolean	CG_FindClientModelFile( char *filename, int length, clientInfo_t
 	// colored skins
 	if ( ci->coloredSkin && !Q_stricmp( ci->skinName, PM_SKIN ) ) {
 		team = PM_SKIN;
+	} else if ( ci->coloredSkin && !Q_stricmp( ci->skinName, "bright" ) ) {
+		// QL bright skins have no team variants: find <base>_bright.skin
+		team = "bright";
 	}
 
 	charactersFolder = "";
@@ -413,6 +416,8 @@ static qboolean	CG_FindClientHeadFile( char *filename, int length, clientInfo_t 
 	// colored skins
 	if ( ci->coloredSkin && !Q_stricmp( ci->headSkinName, PM_SKIN ) ) {
 		team = PM_SKIN;
+	} else if ( ci->coloredSkin && !Q_stricmp( ci->headSkinName, "bright" ) ) {
+		team = "bright";
 	}
 
 	if ( headModelName[0] == '*' ) {
@@ -980,6 +985,109 @@ static void CG_SetDeferredClientInfo( clientInfo_t *ci ) {
 }
 
 
+/*
+==========================
+CG_QLColorFromCvar
+
+Quake Live force-model colors are "0xRRGGBBAA" (or "0xRRGGBB") strings.
+==========================
+*/
+static void CG_QLColorFromCvar( const char *s, vec3_t out ) {
+	unsigned int v = 0;
+	int n = 0;
+
+	if ( s[0] == '0' && ( s[1] == 'x' || s[1] == 'X' ) ) {
+		s += 2;
+	}
+	for ( ; *s && n < 8; s++, n++ ) {
+		int d;
+		if ( *s >= '0' && *s <= '9' ) d = *s - '0';
+		else if ( *s >= 'a' && *s <= 'f' ) d = *s - 'a' + 10;
+		else if ( *s >= 'A' && *s <= 'F' ) d = *s - 'A' + 10;
+		else break;
+		v = ( v << 4 ) | (unsigned int)d;
+	}
+	if ( n != 6 && n != 8 ) {
+		VectorSet( out, 1.0f, 1.0f, 1.0f );
+		return;
+	}
+	if ( n == 6 ) {
+		v = ( v << 8 ) | 0xffu;
+	}
+	out[0] = ( ( v >> 24 ) & 255 ) / 255.0f;
+	out[1] = ( ( v >> 16 ) & 255 ) / 255.0f;
+	out[2] = ( ( v >> 8 ) & 255 ) / 255.0f;
+}
+
+
+/*
+==========================
+CG_QLForceModel
+
+Quake Live cg_forceEnemyModel / cg_forceTeamModel with their skin and,
+for the "bright" skin, the cg_enemy*Color / cg_team*Color tints.
+Returns qfalse when no Quake Live force model applies to this client.
+==========================
+*/
+static qboolean CG_QLForceModel( clientInfo_t *newInfo, int clientNum, int myClientNum,
+		team_t myTeam, qboolean setColor,
+		char *modelName, int modelNameSize, char *skinName, int skinNameSize ) {
+	const char *model, *skin, *headColor, *upperColor, *lowerColor;
+	char modelBuf[ MAX_QPATH ];
+	char *slash;
+	team_t team = newInfo->team;
+
+	if ( clientNum == myClientNum || team == TEAM_SPECTATOR ) {
+		return qfalse;
+	}
+
+	if ( cgs.gametype >= GT_TEAM && team == myTeam ) {
+		model = cg_forceTeamModel.string;
+		skin = cg_forceTeamSkin.string;
+		headColor = cg_teamHeadColor.string;
+		upperColor = cg_teamUpperColor.string;
+		lowerColor = cg_teamLowerColor.string;
+	} else {
+		model = cg_forceEnemyModel.string;
+		skin = cg_forceEnemySkin.string;
+		headColor = cg_enemyHeadColor.string;
+		upperColor = cg_enemyUpperColor.string;
+		lowerColor = cg_enemyLowerColor.string;
+	}
+
+	if ( !model[0] ) {
+		return qfalse;
+	}
+
+	Q_strncpyz( modelBuf, model, sizeof( modelBuf ) );
+	slash = strchr( modelBuf, '/' );
+	if ( slash ) {
+		*slash++ = '\0';
+		if ( !skin[0] ) {
+			skin = slash;
+		}
+	}
+	if ( !skin[0] ) {
+		skin = "default";
+	}
+	if ( !CG_IsKnownModel( modelBuf ) ) {
+		return qfalse;
+	}
+
+	Q_strncpyz( modelName, modelBuf, modelNameSize );
+	Q_strncpyz( skinName, skin, skinNameSize );
+
+	if ( setColor && !Q_stricmp( skinName, "bright" ) ) {
+		CG_QLColorFromCvar( headColor, newInfo->headColor );
+		CG_QLColorFromCvar( upperColor, newInfo->bodyColor );
+		CG_QLColorFromCvar( lowerColor, newInfo->legsColor );
+		newInfo->coloredSkin = qtrue;
+	}
+
+	return qtrue;
+}
+
+
 static void CG_SetSkinAndModel( clientInfo_t *newInfo,
 		clientInfo_t *curInfo,
 		const char *infomodel,
@@ -1011,6 +1119,11 @@ static void CG_SetSkinAndModel( clientInfo_t *newInfo,
 			Q_strncpyz( skinName, slash + 1, skinNameSize );
 			*slash = '\0';
 		}
+		return;
+	}
+
+	if ( CG_QLForceModel( newInfo, clientNum, myClientNum, myTeam, setColor,
+			modelName, modelNameSize, skinName, skinNameSize ) ) {
 		return;
 	}
 
